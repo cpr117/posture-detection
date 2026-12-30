@@ -24,7 +24,7 @@
 
 1. 克隆仓库：
 ```bash
-git clone https://github.com/nixihz/posture-detection.git
+git clone https://git.xiezhi.xin/iamx/posture-detection.git
 cd posture-detection
 ```
 

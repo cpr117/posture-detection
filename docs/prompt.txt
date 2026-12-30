@@ -14,6 +14,6 @@
 
 8. 测试一下
 
-9. 好的，帮我提交代码，并且更新到远程git，推送到 git@github.com:nixihz/posture-detection.git 中
+9. 好的，帮我提交代码，并且更新到远程git，推送到 ssh://git@git.xiezhi.xin:2222/iamx/posture-detection.git 中
 
 10. 提交代码，并推送
