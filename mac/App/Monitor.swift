@@ -34,9 +34,12 @@ final class Monitor: ObservableObject {
     @Published private(set) var state = State.waiting
     @Published private(set) var elapsed = 0
     @Published private(set) var view: Int32 = 0
-    @Published private(set) var overlay: Observation?
+    @Published private(set) var previewPose: Observation?
     var preview = false {
-        didSet { if !preview { overlay = nil } }
+        didSet {
+            camera?.setPreviewEnabled(preview)
+            if !preview { previewPose = nil }
+        }
     }
     private var standard = Calibration()
     var calibrated: Bool { view == 1 ? standard.hasFront != 0 : view == 2 && standard.hasSide != 0 }
@@ -44,7 +47,22 @@ final class Monitor: ObservableObject {
     @Published private(set) var calibrating = false
     @Published private(set) var camera: Camera?
     let reminders = Reminders()
-    let delay: Int
+    private let effects = ScreenEffects()
+    private let gestureToast = ScreenEffects()
+    private var gestureCalibrating = false
+    @Published var effect = ScreenEffect(rawValue: UserDefaults.standard.string(forKey: "screenEffect") ?? "") ?? .none {
+        didSet {
+            UserDefaults.standard.set(effect.rawValue, forKey: "screenEffect")
+            if effects.persistentEffect != nil && effect.persistent {
+                effects.show(effect, title: state.title, detail: detail)
+            } else {
+                effects.dismiss()
+            }
+        }
+    }
+    var hasReminders: Bool { notificationsEnabled || effect != .none }
+    static let delayRange = 1...Int(PostureMaxDelay)
+    @Published private(set) var delay: Int
     let notificationsEnabled: Bool
     private var generation = 0
     private var started = false
@@ -57,6 +75,11 @@ final class Monitor: ObservableObject {
         delay = Int(PostureInit(&path, &enabled))
         notificationsEnabled = enabled == 1
         guard delay > 0 else { state = .invalidConfig; return }
+        let savedDelay = values.integer(forKey: "reminderDelay")
+        if Self.delayRange.contains(savedDelay) {
+            delay = savedDelay
+            PostureSetDelay(Int32(delay))
+        }
         // 旧版仅记录人脸位置，无法还原头部角度。
         if let v = values.array(forKey: "poseCalibrationV2") as? [Double],
            v.count == 8, v.allSatisfy({ $0.isFinite }) {
@@ -65,6 +88,13 @@ final class Monitor: ObservableObject {
                                    hasSide: v[7] == 1 ? 1 : 0)
             PostureRestore(standard)
         }
+    }
+
+    func setDelay(_ seconds: Int) {
+        guard delay > 0, Self.delayRange.contains(seconds), seconds != delay else { return }
+        PostureSetDelay(Int32(seconds))
+        delay = seconds
+        UserDefaults.standard.set(seconds, forKey: "reminderDelay")
     }
 
     func start() {
@@ -94,6 +124,7 @@ final class Monitor: ObservableObject {
                 }
             }
             camera = feed
+            feed.setPreviewEnabled(preview)
             feed.start()
             if notificationsEnabled { Task { await reminders.refresh(request: true) } }
         case .notDetermined:
@@ -115,10 +146,13 @@ final class Monitor: ObservableObject {
     }
 
     private func stop() {
+        effects.dismiss()
+        gestureToast.dismiss()
+        gestureCalibrating = false
         generation += 1
         camera?.stop()
         camera = nil
-        overlay = nil
+        previewPose = nil
         view = 0
         PostureReset()
         calibrating = false
@@ -136,6 +170,9 @@ final class Monitor: ObservableObject {
 
     func calibrate() {
         guard camera != nil else { return }
+        effects.dismiss()
+        gestureToast.dismiss()
+        gestureCalibrating = false
         calibrating.toggle()
         elapsed = 0
         if calibrating { PostureCalibrate() }
@@ -145,8 +182,11 @@ final class Monitor: ObservableObject {
     private func observe(_ pose: Observation?) {
         guard let pose else {
             if state != .reconnecting {
+                effects.dismiss()
+                gestureToast.dismiss()
+                gestureCalibrating = false
                 state = .reconnecting
-                overlay = nil
+                previewPose = nil
                 view = 0
                 PostureReset()
                 calibrating = false
@@ -156,7 +196,7 @@ final class Monitor: ObservableObject {
             return
         }
         if state == .connecting || state == .reconnecting { logger.info("已收到相机画面") }
-        if preview { overlay = pose }
+        if preview { previewPose = pose.image == nil ? nil : pose }
         let result = PostureObserve(pose.frame)
         if view != result.view { view = result.view }
         if result.saved != 0 {
@@ -182,13 +222,47 @@ final class Monitor: ObservableObject {
         }
         if next == .releaseHand || next == .calibrating { calibrating = true }
         else if result.view != 0 { calibrating = false }
-        if next != state { state = next }
-        if elapsed != Int(result.elapsed) { elapsed = Int(result.elapsed) }
-        if notificationsEnabled && result.alert != 0 {
-            let text = next.title + "。 " + detail
-            Task { await reminders.send(text) }
+        let previous = state
+        if next != state {
+            if state.warning && (!next.warning || effects.persistentEffect == nil) {
+                effects.dismiss()
+            }
+            state = next
+        }
+        let elapsedChanged = elapsed != Int(result.elapsed)
+        if elapsedChanged { elapsed = Int(result.elapsed) }
+        if next == .releaseHand && previous != .releaseHand {
+            gestureCalibrating = true
+            gestureToast.show(.message, title: "已识别 OK 手势", detail: "请放下手，准备校准。", symbol: "hand.raised")
+        } else if gestureCalibrating {
+            if result.saved != 0 {
+                gestureToast.show(.message, title: "校准完成", detail: "已保存\(viewName)机位的坐姿标准。", symbol: "checkmark.circle")
+                gestureCalibrating = false
+            } else if next == .calibrating && (previous != .calibrating || elapsedChanged) {
+                gestureToast.show(.message, title: "正在校准", detail: "请保持自然坐直",
+                                  symbol: "scope", keepVisible: true, countdown: calibrationRemaining)
+            } else if next != .calibrating && next != .releaseHand {
+                gestureToast.dismiss()
+                if result.view != 0 {
+                    gestureToast.show(.message, title: "校准已取消", detail: "请重新比出 OK 手势。", symbol: "info.circle")
+                    gestureCalibrating = false
+                }
+            }
+        }
+        if result.alert != 0 {
+            effects.show(effect, title: next.title, detail: detail)
+            if notificationsEnabled {
+                let text = next.title + "。 " + detail
+                Task { await reminders.send(text) }
+            }
         }
     }
+
+    func previewEffect() {
+        effects.show(effect, title: "坐姿提醒", detail: "请抬头坐直，放松肩颈。", preview: true)
+    }
+
+    private var calibrationRemaining: Int { max(1, 3 - elapsed) }
 
     var detail: String {
         switch state {
@@ -207,7 +281,7 @@ final class Monitor: ObservableObject {
         case .near: "试着向后坐一点，保持舒适的阅读距离。"
         case .low: "试着抬头坐直，放松肩颈。"
         case .releaseHand: "手移出画面后，坐直 3 秒即可完成校准。"
-        case .calibrating: "保持坐直，还需 \(max(1, 3 - elapsed)) 秒。"
+        case .calibrating: "保持坐直，还需 \(calibrationRemaining) 秒。"
         case .invalidConfig: "请检查 config/config.yaml 并重新构建。"
         }
     }

@@ -1,6 +1,7 @@
 package main
 
 /*
+enum { PostureMaxDelay = 60, PostureDefaultDelay = 15 };
 typedef struct { double x,y; } PostureJoint;
 typedef struct {
  PostureJoint nose,ear,shoulder,hip;
@@ -35,12 +36,22 @@ func PostureInit(path *C.char, enabled *C.int) C.int {
 		return 0
 	}
 	delay := cfg.Notification.Delay
+	if delay > C.PostureMaxDelay {
+		delay = C.PostureDefaultDelay
+	}
 	tracker = posture.NewTracker(time.Duration(delay)*time.Second, time.Duration(cfg.Notification.Interval)*time.Second)
 	*enabled = 0
 	if cfg.Notification.Enable {
 		*enabled = 1
 	}
 	return C.int(delay)
+}
+
+//export PostureSetDelay
+func PostureSetDelay(seconds C.int) {
+	if tracker != nil && seconds > 0 && seconds <= C.PostureMaxDelay {
+		tracker.SetDelay(time.Duration(seconds) * time.Second)
+	}
 }
 
 //export PostureRestore

@@ -1,5 +1,4 @@
 import SwiftUI
-import AVFoundation
 import UserNotifications
 
 struct Panel: View {
@@ -29,9 +28,8 @@ struct Panel: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            if preview, let feed = monitor.camera {
-                Preview(session: feed.session)
-                    .overlay { if let pose = monitor.overlay { Keypoints(pose: pose) } }
+            if preview, monitor.camera != nil {
+                CameraPreview(pose: monitor.previewPose)
                     .frame(width: 328, height: 246)
                     .clipShape(RoundedRectangle(cornerRadius: 15))
             } else {
@@ -45,7 +43,7 @@ struct Panel: View {
                 Text(monitor.state.title).font(.title.bold())
                 Text(monitor.detail).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).frame(height: 36)
-                if monitor.state.warning && monitor.notificationsEnabled {
+                if monitor.state.warning && monitor.hasReminders {
                     ProgressView(value: Double(min(monitor.elapsed, monitor.delay)), total: Double(monitor.delay))
                         .tint(tint)
                     Text("持续 \(monitor.elapsed) 秒 · 满 \(monitor.delay) 秒提醒")
@@ -81,7 +79,22 @@ struct Panel: View {
                     Spacer()
                     Text(monitor.viewName + (monitor.view == 0 ? "" : monitor.calibrated ? " · 已校准" : " · 未校准")).foregroundStyle(.secondary)
                 }
+                DelayRow(monitor: monitor).disabled(monitor.delay == 0)
                 NotificationRow(reminders: monitor.reminders, enabled: monitor.notificationsEnabled)
+                HStack {
+                    Label("提醒特效", systemImage: "sparkles")
+                    Spacer()
+                    Picker("提醒特效", selection: $monitor.effect) {
+                        ForEach(ScreenEffect.allCases, id: \.self) { effect in
+                            Text(effect.title).tag(effect)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    Button("预览") { monitor.previewEffect() }
+                        .disabled(monitor.effect == .none)
+                }
             }
             Text("画面仅在本机分析，不保存照片或视频。")
                 .font(.caption).foregroundStyle(.secondary)
@@ -95,6 +108,43 @@ struct Panel: View {
 
 private func openSettings(_ pane: String) {
     if let url = URL(string: "x-apple.systempreferences:" + pane) { NSWorkspace.shared.open(url) }
+}
+
+private struct DelayRow: View {
+    @ObservedObject var monitor: Monitor
+    @State private var input = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack {
+                Label("提醒延迟", systemImage: "timer")
+                Spacer()
+                TextField("提醒延迟", text: $input)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                    .focused($editing)
+                    .onSubmit { editing = false }
+                Text("秒")
+                Stepper("提醒延迟", value: Binding(get: { monitor.delay }, set: monitor.setDelay),
+                        in: Monitor.delayRange)
+                    .labelsHidden()
+            }
+            if editing && !Monitor.delayRange.contains(Int(input) ?? 0) {
+                Text("请输入 1 到 \(Monitor.delayRange.upperBound) 之间的整数")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .onAppear { input = String(monitor.delay) }
+        .onChange(of: monitor.delay) { _, seconds in input = String(seconds) }
+        .onChange(of: editing) { _, focused in
+            if !focused {
+                if let seconds = Int(input) { monitor.setDelay(seconds) }
+                input = String(monitor.delay)
+            }
+        }
+    }
 }
 
 private struct NotificationRow: View {
@@ -116,41 +166,5 @@ private struct NotificationRow: View {
             }
             if !reminders.feedback.isEmpty { Text(reminders.feedback).font(.caption).foregroundStyle(.secondary) }
         }
-    }
-}
-
-private struct Preview: NSViewRepresentable {
-    let session: AVCaptureSession
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        let layer = AVCaptureVideoPreviewLayer(session: session)
-        layer.videoGravity = .resizeAspect
-        view.layer = layer
-        view.wantsLayer = true
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        (view.layer as? AVCaptureVideoPreviewLayer)?.session = session
-    }
-}
-
-private struct Keypoints: View {
-    let pose: Observation
-
-    var body: some View {
-        Canvas { context, size in
-            guard pose.size.width > 0, pose.size.height > 0 else { return }
-            let scale = min(size.width / pose.size.width, size.height / pose.size.height)
-            let dx = (size.width - pose.size.width * scale) / 2
-            let dy = (size.height - pose.size.height * scale) / 2
-            for p in pose.points {
-                let rect = CGRect(x: dx + p.x * scale - 4, y: dy + p.y * scale - 4, width: 8, height: 8)
-                let circle = Path(ellipseIn: rect)
-                context.fill(circle, with: .color(.mint))
-                context.stroke(circle, with: .color(.white), lineWidth: 1.5)
-            }
-        }.allowsHitTesting(false)
     }
 }

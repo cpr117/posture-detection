@@ -1,9 +1,12 @@
 import AVFoundation
+import CoreImage
 import Vision
 
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-    let session = AVCaptureSession()
+    private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "xin.xiezhi.posture.camera", qos: .userInitiated)
+    private lazy var previewContext = CIContext(options: [.cacheIntermediates: false])
+    private var previewEnabled = false
     private var watchdog: DispatchSourceTimer?
     private var lastFrame: TimeInterval = 0
     private var lastAttempt: TimeInterval = 0
@@ -11,6 +14,10 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     init(receive: @escaping (Observation?) -> Void) {
         self.receive = receive
+    }
+
+    func setPreviewEnabled(_ enabled: Bool) {
+        queue.async { self.previewEnabled = enabled }
     }
 
     func start() {
@@ -71,7 +78,12 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
               let image = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         autoreleasepool {
             do {
-                let pose = try detectPose(VNImageRequestHandler(cvPixelBuffer: image), size: CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image)))
+                let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
+                var pose = try detectPose(VNImageRequestHandler(cvPixelBuffer: image), size: size)
+                if previewEnabled {
+                    let previewImage = CIImage(cvPixelBuffer: image)
+                    pose.image = previewContext.createCGImage(previewImage, from: previewImage.extent)
+                }
                 lastFrame = now
                 receive(pose)
             } catch {

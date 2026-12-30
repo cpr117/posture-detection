@@ -1,9 +1,12 @@
 import Foundation
+import SwiftUI
 import Vision
 
 @main
 struct BodyCheck {
+    @MainActor
     static func main() throws {
+        checkPreview()
         var config = Array("config/config.yaml".utf8CString)
         var enabled: Int32 = 0
         precondition(PostureInit(&config, &enabled) > 0)
@@ -21,6 +24,12 @@ struct BodyCheck {
         precondition(gestures == [2, 1, 1, 1])
         let front = frames[0], side = frames[1], group = frames[2], oblique = frames[3]
         precondition(PostureObserve(front.frame).view == 1 && front.points.count >= 3)
+        let leftEarRegion = CGRect(x: 120, y: 150, width: 30, height: 60)
+        let rightEarRegion = CGRect(x: 230, y: 150, width: 30, height: 60)
+        guard front.points.contains(where: leftEarRegion.contains),
+              front.points.contains(where: rightEarRegion.contains) else {
+            fatalError("正面样图的两侧耳朵应分别有关键点，实际点位为 \(front.points)")
+        }
         precondition(PostureObserve(side.frame).view == 2 && side.points.count >= 4)
         precondition(PostureObserve(group.frame).state == 9)
         precondition(PostureObserve(oblique.frame).state == 7)
@@ -54,5 +63,37 @@ struct BodyCheck {
         PostureRestore(saved)
         precondition(PostureObserve(side.frame).state == 1 && PostureObserve(front.frame).state == 1)
         print("保留正面标准、侧面校准和重新加载通过")
+    }
+
+    @MainActor
+    private static func checkPreview() {
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        let source = CGContext(data: nil, width: 80, height: 40, bitsPerComponent: 8,
+                               bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo)!
+        source.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        source.fill(CGRect(x: 0, y: 20, width: 40, height: 20))
+        source.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+        source.fill(CGRect(x: 40, y: 0, width: 40, height: 20))
+        let image = source.makeImage()!
+        func render(points: [CGPoint]) -> CGImage {
+            let pose = Observation(points: points, image: image)
+            return ImageRenderer(content: CameraPreview(pose: pose).frame(width: 160, height: 120)).cgImage!
+        }
+        func pixel(in rendered: CGImage, x: Int, y: Int) -> (red: UInt8, green: UInt8, blue: UInt8) {
+            let sample = rendered.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!
+            let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                    bytesPerRow: 4, space: colorSpace, bitmapInfo: bitmapInfo)!
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let channels = context.data!.assumingMemoryBound(to: UInt8.self)
+            return (channels[0], channels[1], channels[2])
+        }
+        let bare = render(points: [])
+        precondition(pixel(in: bare, x: 32, y: 36).red > 240)
+        precondition(pixel(in: bare, x: 128, y: 84).blue > 240)
+        let marked = render(points: [CGPoint(x: 16, y: 8), CGPoint(x: 64, y: 32)])
+        precondition(pixel(in: marked, x: 32, y: 36).green > 120)
+        precondition(pixel(in: marked, x: 128, y: 84).green > 120)
+        print("宽幅预览居中，关键点与原图位置对齐")
     }
 }

@@ -44,6 +44,10 @@ func New(delay, interval time.Duration) *Monitor {
 	return &Monitor{delay: delay, interval: interval, baseline: Face{Width: 0.28, Y: 0.46}}
 }
 
+func (m *Monitor) SetDelay(delay time.Duration) {
+	m.delay = delay
+}
+
 func (m *Monitor) Restore(f Face) {
 	if f.valid() {
 		m.baseline = f
@@ -102,18 +106,23 @@ func (m *Monitor) Observe(now time.Time, f Face) Result {
 	case f.Y > m.baseline.Y+0.10:
 		state = HeadLow
 	}
-	return m.evaluate(now, state, true)
+	return m.evaluate(now, state, state)
 }
 
-func (m *Monitor) evaluate(now time.Time, state State, confirmed bool) Result {
-	if state != m.state {
+func (state State) abnormal() bool {
+	return state == TooClose || state == HeadLow || state == Leaning || state == Slouch
+}
+
+func (m *Monitor) evaluate(now time.Time, state, current State) Result {
+	if state.abnormal() && !m.state.abnormal() {
 		m.since = now
-		m.state = state
 	}
+	m.state = state
 	r := Result{State: state}
-	if state == TooClose || state == HeadLow || state == Leaning || state == Slouch {
+	if state.abnormal() {
 		r.Elapsed = now.Sub(m.since)
-		if confirmed && r.Elapsed >= m.delay && (m.lastAlert.IsZero() || now.Sub(m.lastAlert) >= m.interval) {
+		if current.abnormal() && r.Elapsed >= m.delay && (m.lastAlert.IsZero() || now.Sub(m.lastAlert) >= m.interval) {
+			r.State = current
 			r.Alert = true
 			m.lastAlert = now
 		}

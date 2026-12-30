@@ -151,6 +151,49 @@ func TestProfileMissingJointsNeverBecomeNormal(t *testing.T) {
 	}
 }
 
+func TestContinuousWarningAcrossPostures(t *testing.T) {
+	monitor := calibrated(t, profile())
+	low := profile()
+	low.Nose = Point{220, 130}
+	leaning := profile()
+	leaning.Nose, leaning.Ear, leaning.Shoulder = Point{335, 120}, Point{285, 120}, Point{250, 210}
+	for second := 0; second <= 51; second++ {
+		frame := low
+		switch {
+		case second >= 46 && second <= 48:
+			frame = profile()
+		case second >= 10 && second < 45:
+			frame = leaning
+		}
+		result := monitor.Track(time.Unix(14+int64(second), 0), frame)
+		if result.Alert != (second == 15 || second == 45) {
+			t.Fatalf("第 %d 秒提醒时间错误 %+v", second, result)
+		}
+		switch second {
+		case 15:
+			if result.State != Leaning || result.Elapsed != 15*time.Second {
+				t.Fatal(result)
+			}
+		case 45:
+			if result.State != HeadLow || result.Elapsed != 45*time.Second {
+				t.Fatal(result)
+			}
+		case 47:
+			if result.State != Normal || result.Elapsed != 0 {
+				t.Fatal(result)
+			}
+		case 50:
+			if result.State != HeadLow || result.Elapsed != 0 {
+				t.Fatal(result)
+			}
+		case 51:
+			if result.Elapsed != time.Second {
+				t.Fatal(result)
+			}
+		}
+	}
+}
+
 func TestRecoveryAtAlertBoundary(t *testing.T) {
 	m := calibrated(t, profile())
 	low := profile()

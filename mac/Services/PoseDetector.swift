@@ -3,7 +3,7 @@ import Vision
 struct Observation {
     var frame = BodyFrame()
     var points: [CGPoint] = []
-    var size = CGSize.zero
+    var image: CGImage?
 }
 
 func detectPose(_ handler: VNImageRequestHandler, size: CGSize) throws -> Observation {
@@ -11,7 +11,7 @@ func detectPose(_ handler: VNImageRequestHandler, size: CGSize) throws -> Observ
     let faces = VNDetectFaceRectanglesRequest()
     let hands = VNDetectHumanHandPoseRequest()
     try handler.perform([bodies, faces, hands])
-    var result = Observation(size: size)
+    var result = Observation()
     result.frame.hand = try classifyHands(hands.results ?? [], size: size)
     let people = bodies.results ?? []
     let heads = faces.results ?? []
@@ -55,7 +55,7 @@ func detectPose(_ handler: VNImageRequestHandler, size: CGSize) throws -> Observ
     result.frame.hip = joint(hip)
     result.frame.span = -1
     if let left, let right { result.frame.span = hypot(left.x - right.x, left.y - right.y) }
-    result.points = [nose, ear, left, right, leftHip, rightHip].compactMap { $0 }
+    result.points = [nose, left, right, leftHip, rightHip].compactMap { $0 } + ears
     if let face = heads.first, let nose {
         let box = face.boundingBox.insetBy(dx: -face.boundingBox.width * 0.25, dy: -face.boundingBox.height * 0.25)
         if !box.contains(CGPoint(x: nose.x/size.width, y: 1-nose.y/size.height)) {

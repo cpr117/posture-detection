@@ -27,6 +27,22 @@ func TestContinuousDeviation(t *testing.T) {
 	}
 }
 
+func TestDelayChangeDuringDeviation(t *testing.T) {
+	monitor := New(15*time.Second, 30*time.Second)
+	for second := 0; second <= 35; second++ {
+		switch second {
+		case 4:
+			monitor.SetDelay(5 * time.Second)
+		case 6:
+			monitor.SetDelay(time.Second)
+		}
+		result := monitor.Observe(time.Unix(1000+int64(second), 0), Face{Width: 0.46, Y: 0.5})
+		if result.Alert != (second == 5 || second == 35) {
+			t.Fatalf("第 %d 秒提醒时间错误 %+v", second, result)
+		}
+	}
+}
+
 func TestCalibrationNeedsAnUninterruptedFace(t *testing.T) {
 	m := New(15*time.Second, 30*time.Second)
 	start := time.Unix(100, 0)

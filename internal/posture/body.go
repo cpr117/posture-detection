@@ -192,8 +192,8 @@ func (t *Tracker) Track(now time.Time, f Frame) Result {
 	if t.count < 2 {
 		t.count++
 	}
-	// 刚恢复正常时，即使多数帧仍异常，也不能在这一帧发出过时提醒。
-	r := t.evaluate(now, filtered, state == filtered)
+	// 计时沿用过滤后的状态，提醒用当前画面，避免恢复正常后仍提示旧异常。
+	r := t.evaluate(now, filtered, state)
 	r.View = view
 	return r
 }
