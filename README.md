@@ -1,60 +1,62 @@
-# 坐姿助手
+# Posture Assistant
 
-通过 Mac 摄像头检测坐姿，持续异常时可通过系统通知和屏幕特效提醒你。画面仅在本机处理，不保存或上传照片、视频。
+[中文 README](docs/README.zh.md)
 
-## 安装与启动
+Posture Assistant uses your Mac’s camera to monitor your sitting posture. If poor posture persists, the app can alert you with macOS notifications and on-screen effects. It processes camera frames locally and never saves or uploads photos or videos.
 
-需要 macOS 14 或更高版本、Go 1.21 或更高版本和 Xcode 命令行工具。
+## Install and launch
 
-在项目根目录运行以下命令，构建、安装并启动应用。
+You need macOS 14 or later, Go 1.21 or later, and the Xcode Command Line Tools.
+
+Run this command from the project root to build, install, and launch the app.
 
 ```bash
 ./script/build_and_run.sh --verify
 ```
 
-安装后，日常使用只需在 Spotlight 搜索「坐姿助手」。
+After installation, search for 「坐姿助手」 in Spotlight to open the app.
 
-## 使用方法
+## Set up posture detection
 
-1. 首次启动时，允许应用访问相机。需要系统通知时再允许发送通知。
-2. 摆好相机，选择适合自己的检测机位。
-   - 正面使用 MacBook 内置相机，检测低头和距离过近。
-   - 侧面将相机放在身体左侧或右侧，与肩部大致等高，确保头、肩和髋入镜，检测低头、身体前倾和含胸风险。
-3. 点击「坐直并校准」，保持自然坐直 3 秒。也可以在脸旁比出 OK 手势约 1 秒，看到浮窗提示后将手移出画面，再按浮窗倒计时保持坐直。关闭主窗口后仍会收到手势校准提示。
-4. 确认界面显示「已校准」。点击「测试通知」检查系统通知，或在「提醒特效」中选择效果后点击「预览」。
-5. 关闭窗口即可继续工作，应用会在后台持续检测。
+1. On first launch, allow camera access. Allow notifications if you want macOS alerts.
+2. Choose a camera view and position the camera.
+   - **Front view** — Use your MacBook’s built-in camera to detect when you lower your head or sit too close to the camera.
+   - **Side view** — Place the camera to your left or right at about shoulder height. Keep your head, shoulders, and hips in frame. This view detects a lowered head, forward leaning, and signs of rounded shoulders.
+3. Click **Sit up straight and calibrate** (「坐直并校准」) and sit naturally upright for 3 seconds. You can also make an OK gesture beside your face for about 1 second. When the prompt appears, move your hand out of frame and sit upright for the countdown. The prompt appears even when the main window is closed.
+4. Check that the app shows **Calibrated** (「已校准」). Click **Test notification** (「测试通知」) to check macOS alerts. To try an on-screen effect, select one under **Reminder effects** (「提醒特效」) and click **Preview** (「预览」).
+5. Close the window to keep monitoring your posture in the background.
 
-正面和侧面需要分别校准。更换座位或调整相机角度后，请重新校准。
+Calibrate each view separately. Recalibrate whenever you change seats or adjust the camera angle.
 
-## 坐姿提醒
+## Posture reminders
 
-- 在主窗口的「提醒延迟」输入 1 到 60 之间的整数秒，按回车或点击其他位置确认。也可以用加减按钮调整。设置自动保存，修改后继续累计当前异常时长。
-- 默认连续异常 15 秒后触发提醒，两次自动提醒至少间隔 30 秒。异常类型变化时继续计时。例如低头 10 秒后直接转为身体前倾 5 秒，第 15 秒就会提醒。
-- 坐姿恢复正常后计时归零。检测中断、切换机位或无法判断坐姿时也会中断计时。
-- 离座后暂停提醒，回到画面后自动恢复检测。
-- 点击菜单栏的坐姿助手图标，可打开窗口、暂停、恢复或退出应用。暂停或退出时会关闭相机。
+- In the main window, enter a whole number from 1 to 60 seconds in **Reminder delay** (「提醒延迟」). Press Return or click elsewhere to confirm. You can also use the plus and minus buttons. The app saves the setting automatically and keeps the elapsed time when you change it.
+- By default, the app reminds you after 15 consecutive seconds of poor posture. Automatic reminders are at least 30 seconds apart. Changing from one poor posture to another keeps the timer running. If you lower your head for 10 seconds and immediately lean forward for 5 seconds, the reminder fires at 15 seconds.
+- The timer resets when you return to normal posture. It also stops if detection is interrupted, you switch views, or the app cannot assess your posture.
+- Reminders pause when you leave your seat. Detection resumes automatically when you return to the frame.
+- Click the Posture Assistant icon in the menu bar to open the window, pause or resume detection, or quit. Pausing or quitting turns off the camera.
 
-应用优先使用已保存的提醒延迟。首次使用时读取 [config/config.yaml](config/config.yaml) 中的 `notification.delay`。如需调整两次提醒之间的最短间隔，修改 `notification.interval` 后重新构建。两个参数的单位均为秒。
+The app uses your saved delay. On first use, it reads `notification.delay` from [config/config.yaml](config/config.yaml). To change the minimum interval between reminders, edit `notification.interval` and rebuild the app. Both settings are in seconds.
 
-### 提醒特效
+### Reminder effects
 
-应用自动保存选择。特效与系统通知可同时使用。拒绝通知权限或将 `notification.enable` 设为 `false` 后，特效仍能显示。预览不影响自动提醒的计时。
+The app saves your choice automatically. You can use effects alongside macOS notifications. Effects still work if you deny notification permission or set `notification.enable` to `false`. Previewing an effect leaves the reminder timer unchanged.
 
-| 选项 | 效果 |
+| Option | Effect |
 | --- | --- |
-| 无（默认） | 关闭特效，保留原有通知设置 |
-| 屏幕描边 | 所有屏幕边缘持续显示橙色边框 |
-| 柔光 | 所有屏幕边缘持续显示橙色柔光 |
-| 文字提示 | 当前焦点窗口所在屏幕中央显示异常状态和调整建议，持续 3 秒 |
+| None (「无」, default) | Turns off effects and keeps your notification settings |
+| Screen border (「屏幕描边」) | Shows an orange border around every display |
+| Soft glow (「柔光」) | Shows a soft orange glow around the edges of every display |
+| Text prompt (「文字提示」) | Shows the posture issue and a suggested adjustment for 3 seconds in the center of the display with the active window |
 
-描边和柔光在首次提醒后持续显示，直到坐姿恢复正常。异常类型变化时仍会保留。离座、暂停检测、开始校准或无法判断坐姿时，特效会收起。单独预览描边或柔光时，效果在 2 秒后自动消失。
+The border and glow stay visible from the first reminder until your posture returns to normal, even if the posture issue changes. Effects disappear when you leave your seat, pause detection, start calibration, or the app cannot assess your posture. A preview of the border or glow ends after 2 seconds.
 
-## 常见问题
+## Troubleshooting
 
-- 无法使用相机时，在「系统设置 → 隐私与安全性 → 相机」中授权坐姿助手，必要时重启应用。
-- 无法识别坐姿时，打开「相机预览」，调整取景，确保所需身体部位清晰可见。
-- 收不到通知时，检查「系统设置 → 通知 → 坐姿助手」及专注模式。
+- **Camera unavailable** — Go to **System Settings → Privacy & Security → Camera** and allow access for 「坐姿助手」. Restart the app if needed.
+- **Posture undetected** — Open **Camera preview** (「相机预览」) and adjust the framing so the body parts needed for your view are clearly visible.
+- **Missing notifications** — Check **System Settings → Notifications → 坐姿助手** and your Focus settings.
 
-## 许可证
+## License
 
 MIT License
