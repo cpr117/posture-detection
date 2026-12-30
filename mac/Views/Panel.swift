@@ -4,6 +4,7 @@ import UserNotifications
 struct Panel: View {
     @ObservedObject var monitor: Monitor
     @State private var preview = false
+    @AppStorage("mirrorPreview") private var mirrorPreview = true
 
     private var tint: Color {
         switch monitor.state {
@@ -31,6 +32,7 @@ struct Panel: View {
             if preview, monitor.camera != nil {
                 CameraPreview(pose: monitor.previewPose)
                     .frame(width: 328, height: 246)
+                    .scaleEffect(x: mirrorPreview ? -1 : 1, y: 1)
                     .clipShape(RoundedRectangle(cornerRadius: 15))
             } else {
                 Image(systemName: symbol)
@@ -72,8 +74,13 @@ struct Panel: View {
             }
             Divider()
             VStack(spacing: 14) {
-                Toggle(isOn: $preview) { Label("相机预览", systemImage: "video") }
-                    .toggleStyle(.switch).disabled(monitor.camera == nil)
+                HStack {
+                    Toggle(isOn: $preview) { Label("相机预览", systemImage: "video") }
+                        .disabled(monitor.camera == nil)
+                    Spacer()
+                    Toggle("镜像预览", isOn: $mirrorPreview)
+                }
+                .toggleStyle(.switch)
                 HStack {
                     Label("坐姿标准", systemImage: "scope")
                     Spacer()
