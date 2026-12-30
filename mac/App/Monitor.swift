@@ -50,7 +50,7 @@ final class Monitor: ObservableObject {
     private let effects = ScreenEffects()
     private let gestureToast = ScreenEffects()
     private var gestureCalibrating = false
-    @Published var effect = ScreenEffect(rawValue: UserDefaults.standard.string(forKey: "screenEffect") ?? "") ?? .none {
+    @Published var effect = ScreenEffect(rawValue: UserDefaults.standard.string(forKey: "screenEffect") ?? "") ?? .glow {
         didSet {
             UserDefaults.standard.set(effect.rawValue, forKey: "screenEffect")
             if effects.persistentEffect != nil && effect.persistent {
@@ -126,7 +126,9 @@ final class Monitor: ObservableObject {
             camera = feed
             feed.setPreviewEnabled(preview)
             feed.start()
+#if !CAMERA_BENCHMARK
             if notificationsEnabled { Task { await reminders.refresh(request: true) } }
+#endif
         case .notDetermined:
             asking = true
             state = .waiting
@@ -180,6 +182,9 @@ final class Monitor: ObservableObject {
     }
 
     private func observe(_ pose: Observation?) {
+#if CAMERA_BENCHMARK
+        let started = LiveCameraTiming.now()
+#endif
         guard let pose else {
             if state != .reconnecting {
                 effects.dismiss()
@@ -197,13 +202,26 @@ final class Monitor: ObservableObject {
         }
         if state == .connecting || state == .reconnecting { logger.info("已收到相机画面") }
         if preview { previewPose = pose.image == nil ? nil : pose }
+#if CAMERA_BENCHMARK
+        let goStart = LiveCameraTiming.now()
+#endif
         let result = PostureObserve(pose.frame)
+#if CAMERA_BENCHMARK
+        let goElapsed = LiveCameraTiming.now() - goStart
+        defer {
+            if let timing = pose.timing {
+                LiveCameraTiming.shared.published(timing, at: started, go: goElapsed, end: LiveCameraTiming.now())
+            }
+        }
+#endif
         if view != result.view { view = result.view }
         if result.saved != 0 {
             standard = PostureStandard()
+#if !CAMERA_BENCHMARK
             let c = standard
             UserDefaults.standard.set([c.frontPitch, c.width, c.y, c.sideHead, c.sideTorso, c.sideNeck,
                                        Double(c.hasFront), Double(c.hasSide)], forKey: "poseCalibrationV2")
+#endif
             calibrating = false
         }
         let next: State
@@ -220,8 +238,8 @@ final class Monitor: ObservableObject {
         case 10: next = .releaseHand
         default: next = .absent
         }
-        if next == .releaseHand || next == .calibrating { calibrating = true }
-        else if result.view != 0 { calibrating = false }
+        let sampling = next == .releaseHand || next == .calibrating
+        if (sampling || result.view != 0) && calibrating != sampling { calibrating = sampling }
         let previous = state
         if next != state {
             if state.warning && (!next.warning || effects.persistentEffect == nil) {
@@ -249,6 +267,7 @@ final class Monitor: ObservableObject {
                 }
             }
         }
+#if !CAMERA_BENCHMARK
         if result.alert != 0 {
             effects.show(effect, title: next.title, detail: detail)
             if notificationsEnabled {
@@ -256,6 +275,7 @@ final class Monitor: ObservableObject {
                 Task { await reminders.send(text) }
             }
         }
+#endif
     }
 
     func previewEffect() {

@@ -23,7 +23,9 @@ struct Soak {
             try autoreleasepool {
                 let vacant = count % 150 >= 125
                 let input = vacant ? blank : image
-                let pose = try detectPose(VNImageRequestHandler(cgImage: input), size: CGSize(width: input.width, height: input.height))
+                let pose = try detectPose(size: CGSize(width: input.width, height: input.height)) {
+                    VNImageRequestHandler(cgImage: input)
+                }
                 precondition((pose.frame.width == 0) == vacant, "样图识别结果异常")
                 let result = PostureObserve(pose.frame)
                 if result.saved != 0 { saved += 1 }

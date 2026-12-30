@@ -16,6 +16,14 @@ Run this command from the project root to build, install, and launch the app.
 
 After installation, search for 「坐姿助手」 in Spotlight to open the app.
 
+If you installed a version with the previous application identifier, quit it and move it out of `~/Applications` before rebuilding. The new app needs camera and notification permissions again, and you will need to recalibrate.
+
+To build an app bundle without installing or launching it, run `./script/build_and_run.sh --build`. The output is `dist/坐姿助手.app`. The default ad-hoc signature is intended for local use. A Developer ID signature and notarization are needed for ordinary distribution outside the Mac App Store.
+
+## Privacy
+
+Camera frames and body landmarks are processed locally. The app saves only calibration values and preferences on your Mac. Closing the window or hiding the preview does not stop detection. Choose **Pause detection** (「暂停检测」) in the menu bar or quit the app to turn off the camera.
+
 ## Set up posture detection
 
 1. On first launch, allow camera access. Allow notifications if you want macOS alerts.
@@ -44,9 +52,9 @@ The app saves your choice automatically. You can use effects alongside macOS not
 
 | Option | Effect |
 | --- | --- |
-| None (「无」, default) | Turns off effects and keeps your notification settings |
+| None (「无」) | Turns off effects and keeps your notification settings |
 | Screen border (「屏幕描边」) | Shows an orange border around every display |
-| Soft glow (「柔光」) | Shows a soft orange glow around the edges of every display |
+| Soft glow (「柔光」, default) | Shows a soft orange glow around the edges of every display |
 | Text prompt (「文字提示」) | Shows the posture issue and a suggested adjustment for 3 seconds in the center of the display with the active window |
 
 The border and glow stay visible from the first reminder until your posture returns to normal, even if the posture issue changes. Effects disappear when you leave your seat, pause detection, start calibration, or the app cannot assess your posture. A preview of the border or glow ends after 2 seconds.
@@ -59,4 +67,4 @@ The border and glow stay visible from the first reminder until your posture retu
 
 ## License
 
-MIT License
+[MIT License](LICENSE) for the project's own code. The third-party models in `models/` retain their original license notices.

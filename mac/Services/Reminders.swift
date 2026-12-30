@@ -2,7 +2,7 @@ import UserNotifications
 import SwiftUI
 import OSLog
 
-let logger = Logger(subsystem: "xin.xiezhi.posture", category: "monitor")
+let logger = Logger(subsystem: "fan.u1.sitright", category: "monitor")
 
 final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     @Published var status: UNAuthorizationStatus = .notDetermined

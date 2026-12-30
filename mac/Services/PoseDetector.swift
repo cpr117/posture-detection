@@ -1,20 +1,58 @@
 import Vision
+import os
 
 struct Observation {
     var frame = BodyFrame()
     var points: [CGPoint] = []
     var image: CGImage?
+#if CAMERA_BENCHMARK
+    var timing: LiveFrameTiming?
+#endif
 }
 
-func detectPose(_ handler: VNImageRequestHandler, size: CGSize) throws -> Observation {
+struct PoseRequests {
     let bodies = VNDetectHumanBodyPoseRequest()
     let faces = VNDetectFaceRectanglesRequest()
     let hands = VNDetectHumanHandPoseRequest()
-    try handler.perform([bodies, faces, hands])
+
+    var all: [VNRequest] { [bodies, faces, hands] }
+
+    func observation(size: CGSize) throws -> Observation {
+        try makeObservation(people: bodies.results ?? [], heads: faces.results ?? [],
+                            hands: hands.results ?? [], size: size)
+    }
+
+    func performConcurrently(makeHandler: () -> VNImageRequestHandler) throws {
+        let tasks = all.map { PoseTask(handler: makeHandler(), request: $0) }
+        let failure = OSAllocatedUnfairLock(initialState: Optional<Error>.none)
+        DispatchQueue.concurrentPerform(iterations: tasks.count) { index in
+            do { try tasks[index].perform() }
+            catch { failure.withLock { $0 = $0 ?? error } }
+        }
+        if let error = failure.withLock({ $0 }) { throw error }
+    }
+}
+
+// 每项请求独占处理器，只读同一帧，汇总结果前等待所有请求结束。
+private struct PoseTask: @unchecked Sendable {
+    let handler: VNImageRequestHandler
+    let request: VNRequest
+
+    func perform() throws {
+        try autoreleasepool { try handler.perform([request]) }
+    }
+}
+
+func detectPose(size: CGSize, makeHandler: () -> VNImageRequestHandler) throws -> Observation {
+    let requests = PoseRequests()
+    try requests.performConcurrently(makeHandler: makeHandler)
+    return try requests.observation(size: size)
+}
+
+private func makeObservation(people: [VNHumanBodyPoseObservation], heads: [VNFaceObservation],
+                             hands: [VNHumanHandPoseObservation], size: CGSize) throws -> Observation {
     var result = Observation()
-    result.frame.hand = try classifyHands(hands.results ?? [], size: size)
-    let people = bodies.results ?? []
-    let heads = faces.results ?? []
+    result.frame.hand = try classifyHands(hands, size: size)
     guard people.count <= 1, heads.count <= 1 else {
         result.frame.multiple = 1
         return result

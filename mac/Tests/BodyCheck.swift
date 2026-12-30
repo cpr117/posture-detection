@@ -16,8 +16,9 @@ struct BodyCheck {
             let url = URL(fileURLWithPath: path)
             let source = CGImageSourceCreateWithURL(url as CFURL, nil)!
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
-            return try detectPose(VNImageRequestHandler(cgImage: image),
-                                  size: CGSize(width: image.width, height: image.height))
+            return try detectPose(size: CGSize(width: image.width, height: image.height)) {
+                VNImageRequestHandler(cgImage: image)
+            }
         }
         let gestures = frames.dropFirst(4).map { $0.frame.hand }
         print("OK、单指、剪刀、握拳识别结果", gestures)

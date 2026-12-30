@@ -4,7 +4,7 @@ import Vision
 
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "xin.xiezhi.posture.camera", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "fan.u1.sitright.camera", qos: .userInitiated)
     private lazy var previewContext = CIContext(options: [.cacheIntermediates: false])
     private var previewEnabled = false
     private var watchdog: DispatchSourceTimer?
@@ -73,22 +73,62 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
+#if CAMERA_BENCHMARK
+        let callback = LiveCameraTiming.now()
+#endif
         let now = ProcessInfo.processInfo.systemUptime
-        guard watchdog != nil, now - lastFrame >= 0.19,
-              let image = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let selected = watchdog != nil && now - lastFrame >= 0.19
+        let image = selected ? CMSampleBufferGetImageBuffer(sampleBuffer) : nil
+#if CAMERA_BENCHMARK
+        let round = LiveCameraTiming.shared.delivered(at: callback, selected: selected, validBuffer: image != nil)
+#endif
+        guard let image else { return }
         autoreleasepool {
             do {
                 let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
-                var pose = try detectPose(VNImageRequestHandler(cvPixelBuffer: image), size: size)
+#if CAMERA_BENCHMARK
+                let captured = session.synchronizationClock.map {
+                    CMSyncConvertTime(sampleBuffer.presentationTimeStamp, from: $0, to: CMClockGetHostTimeClock()).seconds
+                }.flatMap { $0.isFinite && $0 <= callback ? $0 : nil }
+                let visionStart = LiveCameraTiming.now()
+#endif
+                var pose = try detectPose(size: size) { VNImageRequestHandler(cvPixelBuffer: image) }
+#if CAMERA_BENCHMARK
+                let visionEnd = LiveCameraTiming.now()
+#endif
                 if previewEnabled {
                     let previewImage = CIImage(cvPixelBuffer: image)
                     pose.image = previewContext.createCGImage(previewImage, from: previewImage.extent)
                 }
+#if CAMERA_BENCHMARK
+                let conversion = previewEnabled ? LiveCameraTiming.now() - visionEnd : nil
+                if let round {
+                    var timing = LiveFrameTiming(round: round, captured: captured, callback: callback)
+                    LiveCameraTiming.shared.processed(timing, vision: visionEnd - visionStart, conversion: conversion,
+                                                      previewFailed: previewEnabled && pose.image == nil,
+                                                      hasObservation: pose.frame.width > 0 || !pose.points.isEmpty ||
+                                                          pose.frame.hand != 0 || pose.frame.multiple != 0,
+                                                      width: Int(size.width), height: Int(size.height),
+                                                      format: CVPixelBufferGetPixelFormatType(image))
+                    timing.dispatched = LiveCameraTiming.now()
+                    pose.timing = timing
+                }
+#endif
                 lastFrame = now
                 receive(pose)
             } catch {
+#if CAMERA_BENCHMARK
+                if let round { LiveCameraTiming.shared.failed(round) }
+#endif
                 receive(nil)
             }
         }
     }
+
+#if CAMERA_BENCHMARK
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        LiveCameraTiming.shared.dropped()
+    }
+#endif
 }

@@ -6,6 +6,9 @@ struct CameraPreview: View {
     var body: some View {
         Canvas { context, size in
             guard let pose, let image = pose.image else { return }
+#if CAMERA_BENCHMARK
+            let started = LiveCameraTiming.now()
+#endif
             let scale = min(size.width / CGFloat(image.width), size.height / CGFloat(image.height))
             let width = CGFloat(image.width) * scale
             let height = CGFloat(image.height) * scale
@@ -19,6 +22,11 @@ struct CameraPreview: View {
                 context.fill(circle, with: .color(.mint))
                 context.stroke(circle, with: .color(.white), lineWidth: 1.5)
             }
+#if CAMERA_BENCHMARK
+            if let timing = pose.timing {
+                LiveCameraTiming.shared.drew(timing, from: started, to: LiveCameraTiming.now())
+            }
+#endif
         }
         .background(.black)
         .allowsHitTesting(false)

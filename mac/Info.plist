@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>PostureAssistant</string>
-  <key>CFBundleIdentifier</key><string>xin.xiezhi.posture</string>
+  <key>CFBundleIdentifier</key><string>fan.u1.sitright</string>
   <key>CFBundleName</key><string>坐姿助手</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>CFBundleIconFile</key><string>Posture.icns</string>

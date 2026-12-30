@@ -1,5 +1,8 @@
 import SwiftUI
 import UserNotifications
+#if CAMERA_BENCHMARK
+import AVFoundation
+#endif
 
 struct Panel: View {
     @ObservedObject var monitor: Monitor
@@ -110,6 +113,37 @@ struct Panel: View {
         .onChange(of: preview) { _, enabled in monitor.preview = enabled }
         .onDisappear { monitor.preview = false }
         .onAppear { monitor.preview = preview }
+#if CAMERA_BENCHMARK
+        .task {
+            print("status\t\(AVCaptureDevice.authorizationStatus(for: .video).rawValue)")
+            fflush(stdout)
+            do {
+                let readyBy = ContinuousClock.now + .seconds(20)
+                while monitor.camera == nil || monitor.state == .connecting || monitor.state == .reconnecting {
+                    if monitor.state == .denied || ContinuousClock.now >= readyBy {
+                        print("camera_not_ready")
+                        fflush(stdout)
+                        NSApp.terminate(nil)
+                        return
+                    }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                for index in 0..<10 {
+                    preview = !index.isMultiple(of: 2)
+                    monitor.preview = preview
+                    try await Task.sleep(for: .seconds(index == 0 ? 2 : 1))
+                    LiveCameraTiming.shared.start(round: index + 1, preview: preview)
+                    try await Task.sleep(for: .seconds(5))
+                    LiveCameraTiming.shared.finish()
+                }
+                print("done")
+                fflush(stdout)
+                NSApp.terminate(nil)
+            } catch {
+                LiveCameraTiming.shared.finish()
+            }
+        }
+#endif
     }
 }
 
