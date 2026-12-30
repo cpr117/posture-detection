@@ -154,6 +154,8 @@ private func openSettings(_ pane: String) {
 private struct DelayRow: View {
     @ObservedObject var monitor: Monitor
     @State private var input = ""
+    @State private var mouseMonitor: Any?
+    @State private var committedOnClick = false
     @FocusState private var editing: Bool
 
     var body: some View {
@@ -177,14 +179,43 @@ private struct DelayRow: View {
                     .font(.caption).foregroundStyle(.orange)
             }
         }
-        .onAppear { input = String(monitor.delay) }
+        .onAppear {
+            input = String(monitor.delay)
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: endEditingOnOutsideClick)
+        }
+        .onDisappear {
+            if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+            mouseMonitor = nil
+        }
         .onChange(of: monitor.delay) { _, seconds in input = String(seconds) }
         .onChange(of: editing) { _, focused in
             if !focused {
-                if let seconds = Int(input) { monitor.setDelay(seconds) }
+                if !committedOnClick { commit(input) }
+                committedOnClick = false
                 input = String(monitor.delay)
             }
         }
+    }
+
+    private func commit(_ draft: String) {
+        if let seconds = Int(draft) { monitor.setDelay(seconds) }
+    }
+
+    private func endEditingOnOutsideClick(_ event: NSEvent) -> NSEvent? {
+        if editing,
+           let window = event.window,
+           let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+           let field = editor.delegate as? NSTextField,
+           !field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
+            let draft = editor.string
+            committedOnClick = true
+            if window.makeFirstResponder(nil) {
+                commit(draft)
+            } else {
+                committedOnClick = false
+            }
+        }
+        return event
     }
 }
 
