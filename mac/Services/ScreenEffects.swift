@@ -94,9 +94,9 @@ private struct EffectView: View {
                     Label(title, systemImage: symbol).font(.title2.bold())
                     if let countdown {
                         Text("\(countdown)")
-                            .font(.system(size: 80, weight: .bold, design: .rounded))
+                            .font(.system(size: 48, weight: .semibold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.teal)
+                            .foregroundStyle(Color.accentColor)
                             .accessibilityLabel("剩余 \(countdown) 秒")
                     }
                     Text(detail).font(.body)
