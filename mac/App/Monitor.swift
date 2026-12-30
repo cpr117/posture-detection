@@ -1,0 +1,214 @@
+import AVFoundation
+import SwiftUI
+
+@MainActor
+final class Monitor: ObservableObject {
+    enum State: Equatable {
+        case waiting, denied, connecting, reconnecting, paused, absent, normal, near, low, calibrating, invalidConfig, leaning, slouch, uncertain, needsCalibration, multiple, releaseHand
+
+        var title: String {
+            switch self {
+            case .waiting: "等待相机授权"
+            case .denied: "需要相机权限"
+            case .connecting: "正在连接相机"
+            case .reconnecting: "正在重连相机"
+            case .paused: "检测已暂停"
+            case .absent: "未检测到人"
+            case .normal: "坐姿正常"
+            case .near: "距离过近"
+            case .low: "低头"
+            case .leaning: "身体前倾"
+            case .slouch: "含胸风险"
+            case .uncertain: "关键点不足"
+            case .needsCalibration: "请先校准"
+            case .multiple: "多人入镜"
+            case .releaseHand: "请放下手"
+            case .calibrating: "正在校准"
+            case .invalidConfig: "配置文件无效"
+            }
+        }
+
+        var warning: Bool { self == .near || self == .low || self == .leaning || self == .slouch }
+    }
+
+    @Published private(set) var state = State.waiting
+    @Published private(set) var elapsed = 0
+    @Published private(set) var view: Int32 = 0
+    @Published private(set) var overlay: Observation?
+    var preview = false {
+        didSet { if !preview { overlay = nil } }
+    }
+    private var standard = Calibration()
+    var calibrated: Bool { view == 1 ? standard.hasFront != 0 : view == 2 && standard.hasSide != 0 }
+    var viewName: String { view == 1 ? "正面" : view == 2 ? "侧面" : "待识别" }
+    @Published private(set) var calibrating = false
+    @Published private(set) var camera: Camera?
+    let reminders = Reminders()
+    let delay: Int
+    let notificationsEnabled: Bool
+    private var generation = 0
+    private var started = false
+    private var asking = false
+
+    init() {
+        let values = UserDefaults.standard
+        var path = Array((Bundle.main.path(forResource: "config", ofType: "yaml") ?? "").utf8CString)
+        var enabled: Int32 = 0
+        delay = Int(PostureInit(&path, &enabled))
+        notificationsEnabled = enabled == 1
+        guard delay > 0 else { state = .invalidConfig; return }
+        // 旧版仅记录人脸位置，无法还原头部角度。
+        if let v = values.array(forKey: "poseCalibrationV2") as? [Double],
+           v.count == 8, v.allSatisfy({ $0.isFinite }) {
+            standard = Calibration(frontPitch: v[0], width: v[1], y: v[2], sideHead: v[3],
+                                   sideTorso: v[4], sideNeck: v[5], hasFront: v[6] == 1 ? 1 : 0,
+                                   hasSide: v[7] == 1 ? 1 : 0)
+            PostureRestore(standard)
+        }
+    }
+
+    func start() {
+        guard !started, delay > 0 else { return }
+        started = true
+        logger.info("坐姿助手已启动")
+        ensureAccess()
+    }
+
+    func becameActive() {
+        guard started else { return }
+        Task { await reminders.refresh() }
+        if state != .paused { ensureAccess() }
+    }
+
+    private func ensureAccess() {
+        guard !asking else { return }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            guard camera == nil else { return }
+            state = .connecting
+            let current = generation
+            let feed = Camera { [weak self] pose in
+                DispatchQueue.main.async {
+                    guard let self, self.generation == current else { return }
+                    self.observe(pose)
+                }
+            }
+            camera = feed
+            feed.start()
+            if notificationsEnabled { Task { await reminders.refresh(request: true) } }
+        case .notDetermined:
+            asking = true
+            state = .waiting
+            logger.info("正在请求相机权限")
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.asking = false
+                    self.ensureAccess()
+                }
+            }
+        default:
+            stop()
+            state = .denied
+            logger.info("相机权限未开启")
+        }
+    }
+
+    private func stop() {
+        generation += 1
+        camera?.stop()
+        camera = nil
+        overlay = nil
+        view = 0
+        PostureReset()
+        calibrating = false
+        elapsed = 0
+    }
+
+    func toggle() {
+        if state == .paused { ensureAccess() }
+        else if camera != nil {
+            stop()
+            state = .paused
+            logger.info("已暂停并释放相机")
+        }
+    }
+
+    func calibrate() {
+        guard camera != nil else { return }
+        calibrating.toggle()
+        elapsed = 0
+        if calibrating { PostureCalibrate() }
+        else { PostureReset(); state = .uncertain }
+    }
+
+    private func observe(_ pose: Observation?) {
+        guard let pose else {
+            if state != .reconnecting {
+                state = .reconnecting
+                overlay = nil
+                view = 0
+                PostureReset()
+                calibrating = false
+                elapsed = 0
+                logger.warning("相机断流，等待重连")
+            }
+            return
+        }
+        if state == .connecting || state == .reconnecting { logger.info("已收到相机画面") }
+        if preview { overlay = pose }
+        let result = PostureObserve(pose.frame)
+        if view != result.view { view = result.view }
+        if result.saved != 0 {
+            standard = PostureStandard()
+            let c = standard
+            UserDefaults.standard.set([c.frontPitch, c.width, c.y, c.sideHead, c.sideTorso, c.sideNeck,
+                                       Double(c.hasFront), Double(c.hasSide)], forKey: "poseCalibrationV2")
+            calibrating = false
+        }
+        let next: State
+        switch result.state {
+        case 1: next = .normal
+        case 2: next = .near
+        case 3: next = .low
+        case 4: next = .calibrating
+        case 5: next = .leaning
+        case 6: next = .slouch
+        case 7: next = .uncertain
+        case 8: next = .needsCalibration
+        case 9: next = .multiple
+        case 10: next = .releaseHand
+        default: next = .absent
+        }
+        if next == .releaseHand || next == .calibrating { calibrating = true }
+        else if result.view != 0 { calibrating = false }
+        if next != state { state = next }
+        if elapsed != Int(result.elapsed) { elapsed = Int(result.elapsed) }
+        if notificationsEnabled && result.alert != 0 {
+            let text = next.title + "。 " + detail
+            Task { await reminders.send(text) }
+        }
+    }
+
+    var detail: String {
+        switch state {
+        case .waiting: "请在系统弹窗中允许访问相机。"
+        case .denied: "请在「隐私与安全性」中允许坐姿助手使用相机。"
+        case .connecting: "请正对屏幕，保持面部可见。"
+        case .reconnecting: "请检查相机连接，应用会自动重试。"
+        case .paused: "相机已关闭，恢复检测后重新计时。"
+        case .absent: calibrating ? "请回到画面中，重新保持坐直 3 秒。" : "已暂停提醒，回到画面后自动恢复。"
+        case .normal: view == 1 ? "低头角度和距离均在个人范围内。" : "头部和躯干角度均在个人范围内。"
+        case .needsCalibration: "请保持自然坐直，校准当前机位。"
+        case .uncertain: "请正对相机，或从侧面拍到头、肩和髋。"
+        case .multiple: "请保持单人入镜，暂时停止提醒。"
+        case .leaning: "上身前倾较多，试着靠回椅背。"
+        case .slouch: "头颈相对躯干前伸，试着放松肩膀、收下巴。"
+        case .near: "试着向后坐一点，保持舒适的阅读距离。"
+        case .low: "试着抬头坐直，放松肩颈。"
+        case .releaseHand: "手移出画面后，坐直 3 秒即可完成校准。"
+        case .calibrating: "保持坐直，还需 \(max(1, 3 - elapsed)) 秒。"
+        case .invalidConfig: "请检查 config/config.yaml 并重新构建。"
+        }
+    }
+}

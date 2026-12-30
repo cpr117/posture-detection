@@ -1,3 +1,5 @@
+//go:build opencv || !darwin
+
 package camera
 
 import (
@@ -20,7 +22,10 @@ func NewCamera() (*Camera, error) {
 	log.Println("正在初始化摄像头...")
 	device, err := gocv.OpenVideoCapture(0)
 	if err != nil {
-		return nil, fmt.Errorf("无法打开摄像头: %v", err)
+		if device != nil {
+			device.Close()
+		}
+		return nil, fmt.Errorf("无法打开摄像头: %w", err)
 	}
 
 	cfg := config.GetConfig()
@@ -36,6 +41,7 @@ func NewCamera() (*Camera, error) {
 
 	// 验证摄像头是否真正打开
 	if !device.IsOpened() {
+		device.Close()
 		return nil, fmt.Errorf("摄像头未能正确打开")
 	}
 
@@ -64,8 +70,8 @@ func NewCamera() (*Camera, error) {
 
 // ReadFrame 读取一帧图像
 func (c *Camera) ReadFrame() (gocv.Mat, error) {
-	if !c.device.IsOpened() {
-		return gocv.NewMat(), fmt.Errorf("摄像头未打开")
+	if c.device == nil || !c.device.IsOpened() {
+		return gocv.Mat{}, fmt.Errorf("摄像头未打开")
 	}
 
 	img := gocv.NewMat()
@@ -76,7 +82,7 @@ func (c *Camera) ReadFrame() (gocv.Mat, error) {
 		if ok := c.device.Read(&img); !ok {
 			if i == maxRetries-1 {
 				img.Close()
-				return gocv.NewMat(), fmt.Errorf("无法读取摄像头帧，请检查摄像头连接")
+				return gocv.Mat{}, fmt.Errorf("无法读取摄像头帧，请检查摄像头连接")
 			}
 			time.Sleep(100 * time.Millisecond)
 			continue
@@ -86,7 +92,7 @@ func (c *Camera) ReadFrame() (gocv.Mat, error) {
 		if img.Empty() {
 			if i == maxRetries-1 {
 				img.Close()
-				return gocv.NewMat(), fmt.Errorf("摄像头返回空帧")
+				return gocv.Mat{}, fmt.Errorf("摄像头返回空帧")
 			}
 			time.Sleep(100 * time.Millisecond)
 			continue
@@ -103,6 +109,7 @@ func (c *Camera) ReadFrame() (gocv.Mat, error) {
 func (c *Camera) Close() {
 	if c.device != nil {
 		c.device.Close()
+		c.device = nil
 	}
 }
 

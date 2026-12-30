@@ -1,3 +1,5 @@
+//go:build opencv || !darwin
+
 package detector
 
 import (
@@ -9,13 +11,14 @@ import (
 	"path/filepath"
 
 	"posture-detector/internal/config"
-	"posture-detector/internal/notify"
+	"posture-detector/internal/posture"
 
 	"gocv.io/x/gocv"
 )
 
 // PoseResult 包含姿态检测的详细结果
 type PoseResult struct {
+	Face            posture.Face
 	IsCorrect       bool   // 姿势是否正确
 	HasPerson       bool   // 是否检测到人
 	FacePosition    string // 面部位置描述
@@ -34,18 +37,6 @@ type PoseDetector struct {
 	config         *config.Config
 }
 
-type Config struct {
-	// ... existing code ...
-	SideView struct {
-		// ... existing code ...
-		Hunchback struct {
-			Enabled        bool    `yaml:"enabled"`
-			AngleThreshold float64 `yaml:"angle_threshold"` // 驼背角度阈值
-			MinConfidence  float64 `yaml:"min_confidence"`  // 最小置信度
-		} `yaml:"hunchback"`
-	} `yaml:"side_view"`
-}
-
 // NewPoseDetector 创建新的姿态检测器
 func NewPoseDetector() (*PoseDetector, error) {
 	log.Println("正在初始化姿态检测器...")
@@ -56,6 +47,7 @@ func NewPoseDetector() (*PoseDetector, error) {
 
 	faceModelPath := filepath.Join("models", "haarcascade_frontalface_default.xml")
 	if ok := faceCascade.Load(faceModelPath); !ok {
+		faceCascade.Close()
 		return nil, fmt.Errorf("加载人脸检测模型失败: %s", faceModelPath)
 	}
 
@@ -64,13 +56,15 @@ func NewPoseDetector() (*PoseDetector, error) {
 
 	profileModelPath := filepath.Join("models", "haarcascade_profileface.xml")
 	if ok := profileCascade.Load(profileModelPath); !ok {
+		faceCascade.Close()
+		profileCascade.Close()
 		return nil, fmt.Errorf("加载侧脸检测模型失败: %s", profileModelPath)
 	}
 
 	// 创建窗口
 	var window *gocv.Window
 	if cfg.Display.ShowWindow {
-		window = gocv.NewWindow("姿态检测")
+		window = gocv.NewWindow(cfg.Display.WindowTitle)
 		window.ResizeWindow(cfg.Display.WindowWidth, cfg.Display.WindowHeight)
 		window.MoveWindow(0, 0)
 	}
@@ -111,7 +105,7 @@ func (d *PoseDetector) DetectPose(img gocv.Mat) (*PoseResult, error) {
 	)
 
 	// 如果没有检测到正面人脸，尝试检测侧脸
-	if len(faces) == 0 {
+	if len(faces) == 0 && d.config.Detector.EnableSideView {
 		faces = d.profileCascade.DetectMultiScaleWithParams(
 			gray,
 			d.config.Detector.ScaleFactor,
@@ -140,6 +134,7 @@ func (d *PoseDetector) DetectPose(img gocv.Mat) (*PoseResult, error) {
 		faceCenterY := maxFace.Min.Y + maxFace.Dy()/2
 		imgWidth := displayImg.Cols()
 		imgHeight := displayImg.Rows()
+		result.Face = posture.Face{Width: float64(maxFace.Dx()) / float64(imgWidth), Y: float64(faceCenterY) / float64(imgHeight)}
 
 		// 判断头部位置
 		if faceCenterY < imgHeight/3 {
@@ -225,8 +220,6 @@ func (d *PoseDetector) DetectPose(img gocv.Mat) (*PoseResult, error) {
 				isHunchback := d.detectHunchback(img, maxFace)
 				if isHunchback {
 					result.SideViewPosture = "存在驼背"
-					// 发送提醒
-					notify.SendNotification("检测到驼背，请保持正确的坐姿")
 				} else {
 					result.SideViewPosture = "坐姿端正"
 				}
@@ -248,17 +241,11 @@ func (d *PoseDetector) DetectPose(img gocv.Mat) (*PoseResult, error) {
 
 // Close 释放资源
 func (d *PoseDetector) Close() {
+	d.faceCascade.Close()
+	d.profileCascade.Close()
 	if d.window != nil {
 		d.window.Close()
 	}
-}
-
-// abs 返回整数的绝对值
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 // 检测驼背

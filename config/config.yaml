@@ -33,4 +33,5 @@ display:
 
 notification:
   enable: true
+  delay: 15
   interval: 30  # 提醒间隔（秒） 
